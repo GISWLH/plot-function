@@ -37,10 +37,9 @@ profile and a discrete colourbar. They are decorative and contain no data.
 PNG exports (`logo.png`, `banner.png`) were rendered from the SVGs with CairoSVG;
 the banner's text uses Inter and Noto Sans CJK SC when rendered.
 
-The README header (`assets/readme/banner.svg`) is a three.js render built from
-files in this repository: monthly slices and the July − January globe come from
-`data/ERA5temp_1978_monthly.nc`, the printed card is `docs/gallery/fig3_era5_profile.png`,
-and coastlines are Natural Earth 50m. Its text is outlined Inter / JetBrains Mono
+The README header (`assets/readme/banner.svg`) is a procedural three.js scene
+(toon-shaded planet, map pin, contour island, charts, cloud and confetti) and uses no
+repository data. Its only text is one line of code in outlined JetBrains Mono
 (SIL OFL). Rebuild it with `assets/readme/banner-src/build.py`.
 
 ## Journal gallery (0.4)
