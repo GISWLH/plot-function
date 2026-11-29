@@ -15,326 +15,144 @@
 </head>
 <body>
 <script type="module">
-// Cartoon 3D props floating around the code line of the plot-function README banner.
-// Everything is procedural: a toon planet with invented continents, a map pin, a terraced
-// "contour" island, a bar chart, a donut chart, a noodle line chart, a cloud and confetti.
-// Positions are given in banner pixels (1600 x 540) and converted to world space.
+// The 3D globe of the plot-function README banner: July minus January 2 m temperature
+// from the bundled ERA5 file (texture baked by textures.py), glossy clear-coated material,
+// soft directional shadow plus blurred contact shadow on an invisible floor.
+// Every number can be overridden from the URL (?key=value) for look-dev.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { HorizontalBlurShader } from 'three/addons/shaders/HorizontalBlurShader.js';
+import { VerticalBlurShader } from 'three/addons/shaders/VerticalBlurShader.js';
 
-THREE.ColorManagement.enabled = false;           // colours below are used as-is (sRGB)
 const Q = new URLSearchParams(location.search);
 const num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
-const W = num('w', 1600), H = num('h', 540), DPR = num('dpr', 2);
+const W = num('w', 720), H = num('h', 500), DPR = num('dpr', 2);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(DPR);
 renderer.setSize(W, H);
 renderer.setClearColor(0xffffff, 0);
-renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = num('exp', 1.0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
 document.body.appendChild(renderer.domElement);
+
 const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = num('env', 0.4);
 
-const FOV = num('fov', 11), CAMZ = num('camz', 80);
-const camera = new THREE.PerspectiveCamera(FOV, W / H, 0.1, 200);
-camera.position.set(0, 0, CAMZ);
-const ppu = (z = 0) => H / (2 * (CAMZ - z) * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
-const P = (px, py, z = 0) => new THREE.Vector3((px - W / 2) / ppu(z), (H / 2 - py) / ppu(z), z);
-const S = (px, z = 0) => px / ppu(z);
+// ------------------------------------------------------------------ globe
+const R = num('r', 1.36), GY = num('gy', 1.78);
+const map = await new Promise((ok, err) => new THREE.TextureLoader().load('tex/globe.png', ok, undefined, err));
+map.colorSpace = THREE.SRGBColorSpace;
+map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const globe = new THREE.Mesh(
+  new THREE.SphereGeometry(R, 256, 160),
+  new THREE.MeshPhysicalMaterial({
+    map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: num('glow', 0.28),
+    roughness: 0.5, clearcoat: 1.0, clearcoatRoughness: num('gcr', 0.24),
+  })
+);
+globe.castShadow = true;
+globe.rotation.y = num('lon', -2.2);
+const rig = new THREE.Group();
+rig.add(globe);
+rig.rotation.set(num('tilt', 0.3), 0, num('roll', -0.2));
+rig.position.set(0, GY, 0);
+scene.add(rig);
 
-// ------------------------------------------------------------------ palette
-const C = {
-  ink: '#24214f', ocean: '#4cc9f0', deep: '#3a86ff', mint: '#7be0ad', leaf: '#38c172',
-  sun: '#ffd166', peach: '#ffad69', coral: '#ff6b6b', pink: '#ff8fab', grape: '#8f5cf7',
-  indigo: '#5b5bd6', cloud: '#ffffff', snow: '#f4f7ff',
+// ------------------------------------------------------------------ camera (straight at the globe)
+const elev = THREE.MathUtils.degToRad(num('elev', 12)), dist = num('dist', 11.2);
+const camera = new THREE.PerspectiveCamera(num('fov', 20), W / H, 0.1, 200);
+const target = new THREE.Vector3(0, GY - num('drop', 0.36), 0);
+camera.position.set(0, target.y + dist * Math.sin(elev), dist * Math.cos(elev));
+camera.lookAt(target);
+
+// ------------------------------------------------------------------ lights
+const key = new THREE.DirectionalLight(0xffffff, num('key', 2.4));
+key.position.set(num('kx', -1.4), 12, num('kz', 2.6));
+key.castShadow = true;
+key.shadow.mapSize.set(4096, 4096);
+Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 40 });
+key.shadow.radius = 14;
+key.shadow.blurSamples = 25;
+key.shadow.bias = -0.0004;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xe0ebff, 0.8);
+rim.position.set(7, 5, -6);
+scene.add(rim);
+const fill = new THREE.DirectionalLight(0xfff4e8, 0.35);
+fill.position.set(4, 2, 9);
+scene.add(fill);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xe6ebf2, 0.3));
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
+  new THREE.ShadowMaterial({ color: 0x0f172a, opacity: num('dshadow', 0.04) }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// ------------------------------------------------------------------ contact shadow
+// (after three.js' webgl_shadow_contact example) -- depth from below, blurred.
+const CS = { w: 8, d: 8, h: num('csh', 2.2), dark: num('csd', 0.7), blur: num('csb', 2.6), opacity: num('cso', 0.28) };
+const csGroup = new THREE.Group();
+csGroup.position.y = 0.001;
+scene.add(csGroup);
+const rt = new THREE.WebGLRenderTarget(1024, 1024);
+const rtBlur = new THREE.WebGLRenderTarget(1024, 1024);
+rt.texture.generateMipmaps = rtBlur.texture.generateMipmaps = false;
+const csGeo = new THREE.PlaneGeometry(CS.w, CS.d).rotateX(Math.PI / 2);
+const csPlane = new THREE.Mesh(csGeo, new THREE.MeshBasicMaterial({
+  map: rt.texture, opacity: CS.opacity, transparent: true, depthWrite: false, toneMapped: false,
+}));
+csPlane.renderOrder = 1;
+csPlane.scale.y = -1;
+csGroup.add(csPlane);
+const blurPlane = new THREE.Mesh(csGeo);
+blurPlane.visible = false;
+csGroup.add(blurPlane);
+const csCam = new THREE.OrthographicCamera(-CS.w / 2, CS.w / 2, CS.d / 2, -CS.d / 2, 0, CS.h);
+csCam.rotation.x = Math.PI / 2;
+csGroup.add(csCam);
+const depthMat = new THREE.MeshDepthMaterial();
+depthMat.onBeforeCompile = (sh) => {
+  sh.uniforms.darkness = { value: CS.dark };
+  sh.fragmentShader = 'uniform float darkness;\n' + sh.fragmentShader.replace(
+    'gl_FragColor = vec4( vec3( 1.0 - fragCoordZ ), opacity );',
+    'gl_FragColor = vec4( vec3( 0.0 ), pow( 1.0 - fragCoordZ, 1.6 ) * darkness );');
 };
-
-// ------------------------------------------------------------------ toon shading
-const LIGHT = new THREE.Vector3(-0.55, 0.75, 0.6).normalize();   // view space
-const NOISE = /* glsl */`
-vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
-vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
-vec4 permute(vec4 x){return mod289(((x*34.0)+10.0)*x);}
-vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
-float snoise(vec3 v){
-  const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
-  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
-  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
-  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy; i=mod289(i);
-  vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
-  float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx; vec4 j=p-49.0*floor(p*ns.z*ns.z);
-  vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_); vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy;
-  vec4 h=1.0-abs(x)-abs(y); vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
-  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
-  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
-  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
-  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
-  p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
-  vec4 m=max(0.5-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m;
-  return 105.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
-}`;
-const VERT = /* glsl */`
-varying vec3 vN; varying vec3 vV; varying vec3 vP;
-void main(){
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vN = normalize(normalMatrix * normal); vV = -mv.xyz; vP = position;
-  gl_Position = projectionMatrix * mv;
-}`;
-const FRAG = /* glsl */`
-uniform vec3 uColor; uniform vec3 uShade; uniform vec3 uLight; uniform float uSpec; uniform float uRim;
-uniform vec3 uOcean; uniform vec3 uShallow; uniform vec3 uLand; uniform vec3 uHill; uniform vec3 uIce; uniform float uSeed; uniform float uLandAt;
-varying vec3 vN; varying vec3 vV; varying vec3 vP;
-${NOISE}
-void main(){
-  vec3 N = normalize(vN); vec3 V = normalize(vV); vec3 L = normalize(uLight);
-  vec3 base = uColor;
-#ifdef PLANET
-  vec3 p = normalize(vP);
-  float n = snoise(p * 0.95 + uSeed) * 0.82 + snoise(p * 2.2 - uSeed) * 0.18;
-  float land = smoothstep(uLandAt, uLandAt + 0.02, n);
-  float shore = 0.0;
-  float hill = smoothstep(uLandAt + 0.3, uLandAt + 0.32, n);
-  float ice = smoothstep(0.83, 0.85, abs(p.y));
-  base = mix(uOcean, uShallow, shore);
-  base = mix(base, uLand, land);
-  base = mix(base, uHill, hill);
-  base = mix(base, uIce, ice);
-#endif
-  float ndl = dot(N, L);
-  float lit = smoothstep(-0.02, 0.06, ndl);
-  float top = smoothstep(0.62, 0.68, ndl);
-  vec3 shade = mix(base * uShade, pow(base, vec3(1.6)) * 0.95, 0.45);   // deeper, more saturated shadow side
-  vec3 col = mix(shade, base, lit);
-  col = mix(col, min(base * 1.06 + 0.035, vec3(1.0)), top * 0.75);
-  vec3 Hh = normalize(L + V);
-  float sp = pow(max(dot(N, Hh), 0.0), 80.0);
-  col = mix(col, vec3(1.0), smoothstep(0.42, 0.5, sp) * uSpec);
-  float rim = smoothstep(0.55, 0.68, 1.0 - max(dot(N, V), 0.0)) * (1.0 - lit);
-  col = mix(col, min(base * 1.12 + 0.12, vec3(1.0)), rim * uRim);
-  gl_FragColor = vec4(col, 1.0);
-}`;
-const SHADE = new THREE.Color(num('shR', 0.74), num('shG', 0.7), num('shB', 0.9));
-function toon(hex, { spec = 0.85, rim = 0.55, shade = SHADE, planet = false } = {}) {
-  const u = {
-    uColor: { value: new THREE.Color(hex) }, uShade: { value: shade }, uLight: { value: LIGHT },
-    uSpec: { value: spec }, uRim: { value: rim },
-    uOcean: { value: new THREE.Color(C.ocean) }, uShallow: { value: new THREE.Color('#7fdcf7') },
-    uLand: { value: new THREE.Color(Q.get('landc') ? '#' + Q.get('landc') : '#5fd68f') }, uHill: { value: new THREE.Color(C.sun) },
-    uIce: { value: new THREE.Color(C.snow) }, uSeed: { value: num('seed', 4.2) }, uLandAt: { value: num('land', 0.02) },
-  };
-  return new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, defines: planet ? { PLANET: 1 } : {} });
+depthMat.depthTest = depthMat.depthWrite = false;
+const hBlur = new THREE.ShaderMaterial(HorizontalBlurShader);
+const vBlur = new THREE.ShaderMaterial(VerticalBlurShader);
+hBlur.depthTest = vBlur.depthTest = false;
+function blur(amount) {
+  blurPlane.visible = true;
+  blurPlane.material = hBlur;
+  hBlur.uniforms.tDiffuse.value = rt.texture;
+  hBlur.uniforms.h.value = amount / 512;
+  renderer.setRenderTarget(rtBlur);
+  renderer.render(blurPlane, csCam);
+  blurPlane.material = vBlur;
+  vBlur.uniforms.tDiffuse.value = rtBlur.texture;
+  vBlur.uniforms.v.value = amount / 512;
+  renderer.setRenderTarget(rt);
+  renderer.render(blurPlane, csCam);
+  blurPlane.visible = false;
 }
-const OW = S(num('ow', 2.6));                    // outline thickness (world units)
-const outlineMat = new THREE.ShaderMaterial({
-  uniforms: { uColor: { value: new THREE.Color(C.ink) }, uW: { value: OW } },
-  vertexShader: `uniform float uW; void main(){ vec3 p = position + normal * uW; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
-  fragmentShader: `uniform vec3 uColor; void main(){ gl_FragColor = vec4(uColor, 1.0); }`,
-  side: THREE.BackSide,
-});
-const USE_OUTLINE = num('outline', 1) > 0;
-/** Toon mesh + inverted-hull outline (smooth normals so the hull has no cracks). */
-function prop(geo, mat) {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(geo, mat));
-  if (USE_OUTLINE) {
-    let h = geo.clone();
-    for (const k of Object.keys(h.attributes)) if (k !== 'position') h.deleteAttribute(k);
-    h = mergeVertices(h, 1e-4);
-    h.computeVertexNormals();
-    g.add(new THREE.Mesh(h, outlineMat));
-  }
-  return g;
-}
-const place = (obj, px, py, z = 0, rot = [0, 0, 0]) => {
-  obj.position.copy(P(px, py, z));
-  obj.rotation.set(...rot);
-  scene.add(obj);
-  return obj;
-};
-
-// ------------------------------------------------------------------ 1. planet + ring + pin
-let ringRig;
-{
-  const R = S(num('pr', 150));
-  const planet = new THREE.Group();
-  planet.add(prop(new THREE.SphereGeometry(R, 160, 120), toon(C.ocean, { planet: true, spec: 0.9 })));
-  const ring = prop(new THREE.TorusGeometry(R * num('rr', 1.27), R * 0.055, 24, 220), toon(C.sun, { spec: 0.6 }));
-  ring.scale.set(1, 1, 0.55);
-  ring.rotation.x = num('rrx', 1.22);
-  const ringTilt = new THREE.Group();               // tilt the ring's ellipse in screen space
-  ringTilt.add(ring);
-  ringTilt.rotation.z = num('rrz', 0.62);
-  ringRig = ringTilt;
-  // map pin stuck into the planet
-  const r = R * 0.2, h = R * 0.5, beta = Math.acos(r / h), prof = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12, end = new THREE.Vector2(r * Math.sin(beta), h - r * Math.cos(beta));
-    prof.push(new THREE.Vector2(Math.max(end.x * t, 1e-4), end.y * t));
-  }
-  for (let i = 1; i <= 40; i++) {
-    const th = beta + (Math.PI - beta) * (i / 40);
-    prof.push(new THREE.Vector2(Math.max(r * Math.sin(th), 1e-4), h - r * Math.cos(th)));
-  }
-  const pin = new THREE.Group();
-  pin.add(prop(new THREE.LatheGeometry(prof, 64), toon(C.coral)));
-  const dot = new THREE.Mesh(new THREE.SphereGeometry(r * 0.42, 32, 24), toon('#ffffff', { spec: 0 }));
-  dot.position.set(0, h, r * 0.66);
-  pin.add(dot);
-  const dir = new THREE.Vector3(num('pinx', -0.5), num('piny', 0.78), num('pinz', 0.38)).normalize();
-  pin.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  pin.position.copy(dir.clone().multiplyScalar(R * 0.93));
-  planet.add(pin);
-  place(planet, num('px', 1432), num('py', 255), 0, [0.25, num('prot', -0.6), -0.18]);
-  ringRig.position.copy(planet.position);
-  scene.add(ringRig);
-}
-
-// ------------------------------------------------------------------ 2. cloud
-{
-  const cloud = new THREE.Group();
-  const u = S(num('cs', 46));
-  [[-1.1, -0.1, 0, 0.78], [-0.2, 0.42, 0, 1.0], [0.85, 0.1, 0, 0.82], [0.1, -0.25, 0.35, 0.8], [1.6, -0.25, 0, 0.55]]
-    .forEach(([x, y, z, rr]) => {
-      const m = prop(new THREE.SphereGeometry(u * rr, 64, 48), toon(C.cloud, { spec: 0.25, shade: new THREE.Color(0.86, 0.9, 1.0) }));
-      m.position.set(x * u, y * u, z * u);
-      cloud.add(m);
-    });
-  cloud.scale.y = 0.86;
-  place(cloud, num('cx', 1205), num('cy', 432), 1.5, [0, 0, 0.04]);
-}
-
-// ------------------------------------------------------------------ 3. terraced "contour" island
-{
-  const island = new THREE.Group();
-  const u = S(num('is', 135));
-  const blob = (rad, seed) => {
-    const s = new THREE.Shape();
-    for (let i = 0; i <= 96; i++) {
-      const a = (i / 96) * Math.PI * 2;
-      const rr = rad * (1 + 0.13 * Math.sin(3 * a + seed) + 0.07 * Math.sin(5 * a + 2 * seed) + 0.04 * Math.sin(8 * a - seed));
-      const x = Math.cos(a) * rr, y = Math.sin(a) * rr * 0.82;
-      if (i === 0) s.moveTo(x, y); else s.lineTo(x, y);
-    }
-    return s;
-  };
-  const layers = [[1.0, C.ocean, 0.12], [0.8, C.leaf, 0.16], [0.6, C.mint, 0.16], [0.42, C.sun, 0.16], [0.24, C.peach, 0.16]];
-  let y = 0;
-  layers.forEach(([rad, col, th], i) => {
-    const g = new THREE.ExtrudeGeometry(blob(rad * u, 1.3 + i * 0.6), {
-      depth: th * u * 0.55, bevelEnabled: true, bevelThickness: th * u * 0.22, bevelSize: u * 0.035,
-      bevelSegments: 5, curveSegments: 96, steps: 1,
-    });
-    g.rotateX(-Math.PI / 2);
-    const m = prop(g, toon(col, { spec: 0.5 }));
-    m.position.y = y;
-    m.position.x = (i ? 1 : 0) * u * 0.06 * Math.sin(i * 1.7);
-    m.position.z = (i ? 1 : 0) * u * 0.05 * Math.cos(i * 1.3);
-    island.add(m);
-    y += th * u * 0.98;
-  });
-  // flag on the summit
-  const pole = prop(new THREE.CylinderGeometry(u * 0.018, u * 0.018, u * 0.5, 16), toon('#ffffff', { spec: 0 }));
-  pole.position.set(u * 0.05, y + u * 0.22, 0);
-  island.add(pole);
-  const f = new THREE.Shape(); f.moveTo(0, 0); f.lineTo(u * 0.26, -u * 0.08); f.lineTo(0, -u * 0.17); f.closePath();
-  const fg = new THREE.ExtrudeGeometry(f, { depth: u * 0.02, bevelEnabled: true, bevelThickness: u * 0.01, bevelSize: u * 0.01, bevelSegments: 2 });
-  const flag = prop(fg, toon(C.coral, { spec: 0.3 }));
-  flag.position.set(u * 0.05, y + u * 0.46, 0);
-  island.add(flag);
-  place(island, num('ix', 205), num('iy', 360), 0, [0.5, -0.35, 0.06]);
-}
-
-// ------------------------------------------------------------------ 4. bar chart
-{
-  const chart = new THREE.Group();
-  const u = S(num('bs', 31));
-  const base = prop(new RoundedBoxGeometry(u * 4.9, u * 0.36, u * 1.9, 4, u * 0.16), toon('#eef0ff', { spec: 0.3 }));
-  chart.add(base);
-  [[1.3, C.indigo], [2.3, C.ocean], [1.75, C.mint], [3.05, C.coral]].forEach(([hh, col], i) => {
-    const b = prop(new RoundedBoxGeometry(u * 0.82, u * hh, u * 0.82, 4, u * 0.2), toon(col));
-    b.position.set((i - 1.5) * u * 1.1, u * (hh / 2 + 0.15), 0);
-    chart.add(b);
-  });
-  place(chart, num('bx', 455), num('by', 132), 0, [0.42, 0.62, -0.16]);
-}
-
-// ------------------------------------------------------------------ 5. donut chart
-{
-  const donut = new THREE.Group();
-  const R = S(num('ds', 50)), tube = R * 0.36, gap = 0.16;
-  let a0 = 0.4;
-  [[0.45, C.sun], [0.32, C.pink], [0.23, C.grape]].forEach(([frac, col], i) => {
-    const arc = frac * Math.PI * 2 - gap;
-    const seg = new THREE.Group();
-    seg.add(prop(new THREE.TorusGeometry(R, tube, 32, 96, arc), toon(col)));
-    [0, arc].forEach((a) => {
-      const cap = prop(new THREE.SphereGeometry(tube, 32, 24), toon(col));
-      cap.position.set(Math.cos(a) * R, Math.sin(a) * R, 0);
-      seg.add(cap);
-    });
-    seg.rotation.z = a0;
-    const mid = a0 + arc / 2, pop = i === 1 ? R * 0.22 : 0;
-    seg.position.set(Math.cos(mid) * pop, Math.sin(mid) * pop, 0);
-    donut.add(seg);
-    a0 += arc + gap;
-  });
-  place(donut, num('dx', 1040), num('dy', 92), 0, [0.75, -0.35, 0.2]);
-}
-
-// ------------------------------------------------------------------ 6. noodle line chart with markers
-{
-  const g = new THREE.Group();
-  const u = S(num('ns', 62));
-  const pts = [[-3.4, -0.2, 0], [-2.2, 0.55, 0.3], [-1.1, -0.15, 0.1], [0.0, 0.35, -0.2], [1.1, 0.95, 0], [2.3, 0.2, 0.2], [3.4, 0.85, 0]]
-    .map(([x, y, z]) => new THREE.Vector3(x * u, y * u, z * u));
-  const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
-  const r = u * 0.13;
-  g.add(prop(new THREE.TubeGeometry(curve, 300, r, 32, false), toon(C.grape)));
-  [0, 1].forEach((t) => {
-    const cap = prop(new THREE.SphereGeometry(r, 32, 24), toon(C.grape));
-    cap.position.copy(curve.getPointAt(t));
-    g.add(cap);
-  });
-  pts.slice(1, -1).forEach((p, i) => {
-    const m = prop(new THREE.SphereGeometry(r * 2.1, 40, 30), toon(i % 2 ? C.sun : '#ffffff', { spec: 0.9 }));
-    m.position.copy(p);
-    g.add(m);
-  });
-  place(g, num('lx', 790), num('ly', 452), 0, [0.25, -0.2, -0.04]);
-}
-
-// ------------------------------------------------------------------ 7. confetti
-{
-  const star = (ro, ri, n = 5) => {
-    const s = new THREE.Shape();
-    for (let i = 0; i <= n * 2; i++) {
-      const a = Math.PI / 2 + (i / (n * 2)) * Math.PI * 2, rr = i % 2 ? ri : ro;
-      if (i === 0) s.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else s.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    return s;
-  };
-  const bits = [
-    ['sphere', 90, 92, 17, C.coral, [0, 0, 0]],
-    ['star', 690, 70, 24, C.sun, [0.3, 0.4, 0.2]],
-    ['torus', 330, 478, 18, C.ocean, [1.1, 0.3, 0.4]],
-    ['cube', 1125, 488, 15, C.mint, [0.6, 0.7, 0.2]],
-    ['sphere', 1250, 70, 11, C.indigo, [0, 0, 0]],
-    ['star', 1560, 470, 18, C.pink, [0.2, -0.4, -0.3]],
-    ['sphere', 40, 250, 9, C.sun, [0, 0, 0]],
-    ['torus', 1585, 95, 13, C.coral, [0.9, -0.5, 0.2]],
-  ];
-  for (const [kind, x, y, s, col, rot] of bits) {
-    const r = S(s);
-    let geo;
-    if (kind === 'sphere') geo = new THREE.SphereGeometry(r, 40, 30);
-    if (kind === 'torus') geo = new THREE.TorusGeometry(r, r * 0.42, 24, 64);
-    if (kind === 'cube') geo = new RoundedBoxGeometry(r * 1.6, r * 1.6, r * 1.6, 4, r * 0.35);
-    if (kind === 'star') geo = new THREE.ExtrudeGeometry(star(r, r * 0.48), { depth: r * 0.25, bevelEnabled: true, bevelThickness: r * 0.18, bevelSize: r * 0.14, bevelSegments: 4 });
-    if (kind === 'star') geo.center();
-    place(prop(geo, toon(col)), x, y, 0, rot);
-  }
-}
+floor.visible = csPlane.visible = false;
+scene.overrideMaterial = depthMat;
+renderer.setClearColor(0x000000, 0);
+renderer.setRenderTarget(rt);
+renderer.clear();
+renderer.render(scene, csCam);
+scene.overrideMaterial = null;
+for (let i = 0; i < 3; i++) blur(CS.blur * (1 - i * 0.3));
+renderer.setRenderTarget(null);
+renderer.setClearColor(0xffffff, 0);
+floor.visible = csPlane.visible = true;
 
 renderer.render(scene, camera);
 window.__done = true;

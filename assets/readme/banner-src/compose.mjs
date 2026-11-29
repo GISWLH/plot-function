@@ -1,57 +1,63 @@
 // Compose the README banner SVG: one line of code (outlined JetBrains Mono, so no web
-// fonts are needed) centred over the cartoon 3D render, on plain white.
+// fonts are needed) beside the 3D globe render, on plain white.
 //
-// usage: node compose.mjs <scene-image> <out.svg>
+// usage: node compose.mjs <globe-image> <out.svg> [layout-json]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import opentype from 'opentype.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const [sceneImage, outSvg] = process.argv.slice(2);
+const [globeImage, outSvg, layoutJson] = process.argv.slice(2);
+const L = {
+  W: 1600, H: 500,
+  size: 46, codeX: 150, baseline: 272,     // code line
+  chip: false,                             // GitHub-style code background
+  sceneX: 905, sceneY: 0, sceneW: 720, sceneH: 500,
+  ...(layoutJson ? JSON.parse(layoutJson) : {}),
+};
 const load = (file) => {
   const buf = fs.readFileSync(path.join(here, 'node_modules', '@fontsource', 'jetbrains-mono', 'files', file));
   return opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
 };
-const bold = load('jetbrains-mono-latin-800-normal.woff');
-const regular = load('jetbrains-mono-latin-700-normal.woff');
+const medium = load('jetbrains-mono-latin-500-normal.woff');
+const bold = load('jetbrains-mono-latin-700-normal.woff');
 
-const W = 1600, H = 540;
-const SIZE = 50, BASELINE = 287;
-const ink = { prompt: '#c3c8e0', fn: '#4b47e8', punct: '#8a90b4', str: '#ff5a6e', cursor: '#ffc23d' };
+// Neutral, GitHub-light-like syntax colours.
+const ink = { prompt: '#b6bec9', fn: '#1f2328', punct: '#6e7781', str: '#0a3069' };
 const runs = [
-  [regular, '>>> ', ink.prompt],
+  [medium, '>>> ', ink.prompt],
   [bold, 'plot_map', ink.fn],
-  [regular, '(', ink.punct],
-  [bold, '"era5.nc"', ink.str],
-  [regular, ', ', ink.punct],
-  [bold, '"t2m"', ink.str],
-  [regular, ')', ink.punct],
+  [medium, '(', ink.punct],
+  [medium, '"era5.nc"', ink.str],
+  [medium, ', ', ink.punct],
+  [medium, '"t2m"', ink.str],
+  [medium, ')', ink.punct],
 ];
 const r2 = (v) => Math.round(v * 100) / 100;
-const widthOf = (f, t) => f.getAdvanceWidth(t, SIZE, { kerning: true });
-const cursorW = SIZE * 0.56, cursorGap = SIZE * 0.14;
-const total = runs.reduce((s, [f, t]) => s + widthOf(f, t), 0) + cursorGap + cursorW;
-let x = (W - total) / 2;
+const adv = (f, t) => f.getAdvanceWidth(t, L.size, { kerning: true });
+let x = L.codeX;
 const paths = [];
 for (const [f, text, fill] of runs) {
-  const p = f.getPath(text, x, BASELINE, SIZE, { kerning: true });
-  paths.push(`<path fill="${fill}" d="${p.toPathData(2)}"/>`);
-  x += widthOf(f, text);
+  paths.push(`<path fill="${fill}" d="${f.getPath(text, x, L.baseline, L.size, { kerning: true }).toPathData(2)}"/>`);
+  x += adv(f, text);
 }
-const capH = SIZE * 0.73;
-const cursor = `<rect x="${r2(x + cursorGap)}" y="${r2(BASELINE - capH)}" width="${r2(cursorW)}" height="${r2(capH + SIZE * 0.08)}" rx="${r2(SIZE * 0.1)}" fill="${ink.cursor}"/>`;
+const codeW = x - L.codeX;
+const padX = L.size * 0.62, chipH = L.size * 1.9;
+const chip = L.chip
+  ? `<rect x="${r2(L.codeX - padX)}" y="${r2(L.baseline - L.size * 0.37 - chipH / 2)}" width="${r2(codeW + 2 * padX)}" height="${r2(chipH)}" rx="${r2(L.size * 0.3)}" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.2"/>`
+  : '';
 
-const img = fs.readFileSync(sceneImage);
-const mime = sceneImage.endsWith('.webp') ? 'image/webp' : 'image/png';
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">
+const img = fs.readFileSync(globeImage);
+const mime = globeImage.endsWith('.webp') ? 'image/webp' : 'image/png';
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${L.W}" height="${L.H}" viewBox="0 0 ${L.W} ${L.H}" role="img" aria-labelledby="t d">
 <title id="t">plot-function</title>
-<desc id="d">plot_map("era5.nc", "t2m") surrounded by cartoon 3D props: a planet with a map pin, a terraced contour island, a bar chart, a donut chart, a line chart, a cloud and confetti.</desc>
-<rect width="${W}" height="${H}" fill="#ffffff"/>
-<image x="0" y="0" width="${W}" height="${H}" href="data:${mime};base64,${img.toString('base64')}"/>
+<desc id="d">plot_map("era5.nc", "t2m") next to a 3D globe of the July minus January 2 m temperature contrast.</desc>
+<rect width="${L.W}" height="${L.H}" fill="#ffffff"/>
+<image x="${L.sceneX}" y="${L.sceneY}" width="${L.sceneW}" height="${L.sceneH}" href="data:${mime};base64,${img.toString('base64')}"/>
+${chip}
 ${paths.join('\n')}
-${cursor}
 </svg>
 `;
 fs.writeFileSync(outSvg, svg);
-console.log(`wrote ${outSvg} (${(svg.length / 1024).toFixed(0)} KiB); code line ${r2((W - total) / 2)}–${r2((W + total) / 2)} px`);
+console.log(`wrote ${outSvg} (${(svg.length / 1024).toFixed(0)} KiB); code ${r2(L.codeX)}–${r2(L.codeX + codeW)} px`);

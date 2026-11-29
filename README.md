@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/readme/banner.svg" alt="plot_map(&quot;era5.nc&quot;, &quot;t2m&quot;) surrounded by cartoon 3D charts, a planet and a map pin" width="100%">
+  <img src="assets/readme/banner.svg" alt="plot_map(&quot;era5.nc&quot;, &quot;t2m&quot;) next to a 3D globe of July minus January temperature" width="100%">
 </p>
 
 <p align="center">
@@ -196,7 +196,7 @@ pytest && ruff check plot_function utils tests examples
 python examples/journal_figures.py --dpi 600 --pdf     # rebuild the gallery
 ```
 
-The banner above is a procedural three.js scene with toon shading, rendered in headless Chrome. To rebuild it, see [`assets/readme/banner-src`](assets/readme/banner-src).
+The globe in the banner above is the July − January 2 m temperature contrast from the bundled ERA5 file, rendered with three.js. To rebuild it, see [`assets/readme/banner-src`](assets/readme/banner-src).
 
 ## Citation
 

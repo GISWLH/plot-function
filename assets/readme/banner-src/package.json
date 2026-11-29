@@ -1,7 +1,7 @@
 {
   "name": "plot-function-banner",
   "private": true,
-  "description": "Build tooling for the cartoon 3D README banner (assets/readme/banner.svg). Not part of the Python package.",
+  "description": "Build tooling for the README banner (assets/readme/banner.svg). Not part of the Python package.",
   "type": "module",
   "scripts": {
     "build": "python build.py"
