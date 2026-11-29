@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/readme/banner.svg" alt="plot_map(&quot;era5.nc&quot;, &quot;t2m&quot;) next to a 3D globe of July minus January temperature, with faded chart accents" width="100%">
+  <img src="assets/readme/banner.svg" alt="plot-function: plot_map(&quot;era5.nc&quot;, &quot;t2m&quot;) next to a 3D globe of July minus January temperature, with faded chart accents" width="100%">
 </p>
 
 <p align="center">

@@ -7,12 +7,12 @@
 | `textures.py` | Bakes the globe texture: July − January 2 m temperature from `data/ERA5temp_1978_monthly.nc`, Natural Earth 50m coastlines |
 | `scene.html` | three.js globe (clear-coated PBR material, soft directional and contact shadows). Any number can be overridden with `?key=value` for look-dev |
 | `props.html` | Faded cartoon accents (bar, donut and line charts, contour island, cloud, confetti): cel shader desaturated and lightened via `sat` / `fade`, thin grey outlines |
-| `compose.mjs` | Outlines the code line in JetBrains Mono with opentype.js and writes the SVG around the embedded render |
+| `compose.mjs` | Outlines the `plot-function` wordmark (Inter) and code line (JetBrains Mono) with opentype.js and writes the SVG around the embedded render |
 | `build.py` | Runs the pipeline: bake → render both layers in headless Chrome at 3× → downsample to 2× WebP → compose |
 
 ```bash
 cd assets/readme/banner-src
-npm ci                                      # three.js 0.170, opentype.js, JetBrains Mono
+npm ci                                      # three.js 0.170, opentype.js, Inter, JetBrains Mono
 python -m pip install -e '../../..' playwright pillow
 python build.py                             # writes ../banner.svg and build/banner-preview.png
 python build.py "lon=-1.6" '{"chip": true}' ../banner.svg "fade=0.5"   # look-dev: globe query, layout, output, props query

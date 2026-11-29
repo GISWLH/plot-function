@@ -1,13 +1,13 @@
 """Rebuild assets/readme/banner.svg (the README banner) from scratch.
 
     cd assets/readme/banner-src
-    npm ci                                   # three.js, opentype.js, JetBrains Mono
+    npm ci                                   # three.js, opentype.js, Inter, JetBrains Mono
     python -m pip install playwright pillow  # plus the package's own deps (xarray, cartopy, ...)
     python build.py [globe-query] [layout-json] [out.svg] [props-query]
 
 Pipeline: textures.py bakes the ERA5 globe texture -> scene.html (globe) and props.html
 (faded cartoon accents) are rendered with three.js in headless Chrome at 3x -> downsampled
-to 2x and embedded as WebP -> compose.mjs adds the outlined code line and writes
+to 2x and embedded as WebP -> compose.mjs adds the outlined wordmark and code line and writes
 ../banner.svg (plus build/banner-preview.png).
 """
 

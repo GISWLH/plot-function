@@ -37,8 +37,9 @@ profile and a discrete colourbar. They are decorative and contain no data.
 PNG exports (`logo.png`, `banner.png`) were rendered from the SVGs with CairoSVG;
 the banner's text uses Inter and Noto Sans CJK SC when rendered.
 
-The README header (`assets/readme/banner.svg`) is one line of code in outlined
-JetBrains Mono (SIL OFL) next to a three.js globe. The globe shows the July − January
+The README header (`assets/readme/banner.svg`) sets the `plot-function` wordmark
+in outlined Inter (SIL OFL) and one line of code in outlined JetBrains Mono (SIL OFL)
+next to a three.js globe. The globe shows the July − January
 2 m temperature contrast from `data/ERA5temp_1978_monthly.nc` with Natural Earth 50m
 coastlines; the faded chart accents around it are procedural and contain no data.
 Rebuild it with `assets/readme/banner-src/build.py`.
