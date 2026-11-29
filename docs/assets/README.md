@@ -40,7 +40,8 @@ the banner's text uses Inter and Noto Sans CJK SC when rendered.
 The README header (`assets/readme/banner.svg`) is one line of code in outlined
 JetBrains Mono (SIL OFL) next to a three.js globe. The globe shows the July − January
 2 m temperature contrast from `data/ERA5temp_1978_monthly.nc` with Natural Earth 50m
-coastlines. Rebuild it with `assets/readme/banner-src/build.py`.
+coastlines; the faded chart accents around it are procedural and contain no data.
+Rebuild it with `assets/readme/banner-src/build.py`.
 
 ## Journal gallery (0.4)
 

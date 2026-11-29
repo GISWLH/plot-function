@@ -1,0 +1,253 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>plot-function banner props</title>
+<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+// Faded cartoon accents behind the code line and globe of the plot-function README banner:
+// a bar chart, a donut chart, a line chart, a contour island, a cloud and a little confetti.
+// Procedural geometry, a cel shader that is desaturated and lightened (uSat / uFade), and thin
+// grey inverted-hull outlines. Positions are in banner pixels (1600 x 500).
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+THREE.ColorManagement.enabled = false;           // colours below are used as-is (sRGB)
+const Q = new URLSearchParams(location.search);
+const num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
+const W = num('w', 1600), H = num('h', 500), DPR = num('dpr', 2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(DPR);
+renderer.setSize(W, H);
+renderer.setClearColor(0xffffff, 0);
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+
+const FOV = 11, CAMZ = 80;
+const camera = new THREE.PerspectiveCamera(FOV, W / H, 0.1, 200);
+camera.position.set(0, 0, CAMZ);
+const ppu = (z = 0) => H / (2 * (CAMZ - z) * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
+const P = (px, py, z = 0) => new THREE.Vector3((px - W / 2) / ppu(z), (H / 2 - py) / ppu(z), z);
+const S = (px, z = 0) => px / ppu(z);
+
+const C = {
+  ocean: '#4cc9f0', mint: '#7be0ad', leaf: '#38c172', sun: '#ffd166', peach: '#ffad69',
+  coral: '#ff6b6b', pink: '#ff8fab', grape: '#8f5cf7', indigo: '#5b5bd6', cloud: '#ffffff',
+};
+
+// ------------------------------------------------------------------ faded cel shading
+const LIGHT = new THREE.Vector3(-0.55, 0.75, 0.6).normalize();   // view space
+const VERT = /* glsl */`
+varying vec3 vN; varying vec3 vV;
+void main(){
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vN = normalize(normalMatrix * normal); vV = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}`;
+const FRAG = /* glsl */`
+uniform vec3 uColor; uniform vec3 uShade; uniform vec3 uLight; uniform float uSpec; uniform float uRim;
+uniform float uSat; uniform float uFade;
+varying vec3 vN; varying vec3 vV;
+void main(){
+  vec3 N = normalize(vN); vec3 V = normalize(vV); vec3 L = normalize(uLight);
+  vec3 base = uColor;
+  float ndl = dot(N, L);
+  float lit = smoothstep(-0.02, 0.06, ndl);
+  float top = smoothstep(0.62, 0.68, ndl);
+  vec3 shade = mix(base * uShade, pow(base, vec3(1.6)) * 0.95, 0.45);
+  vec3 col = mix(shade, base, lit);
+  col = mix(col, min(base * 1.06 + 0.035, vec3(1.0)), top * 0.75);
+  vec3 Hh = normalize(L + V);
+  float sp = pow(max(dot(N, Hh), 0.0), 80.0);
+  col = mix(col, vec3(1.0), smoothstep(0.42, 0.5, sp) * uSpec);
+  float rim = smoothstep(0.55, 0.68, 1.0 - max(dot(N, V), 0.0)) * (1.0 - lit);
+  col = mix(col, min(base * 1.12 + 0.12, vec3(1.0)), rim * uRim);
+  float luma = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(vec3(luma), col, uSat);          // desaturate
+  col = mix(col, vec3(1.0), uFade);          // lighten towards the white page
+  gl_FragColor = vec4(col, 1.0);
+}`;
+const SAT = num('sat', 0.5), FADE = num('fade', 0.38);
+function toon(hex, { spec = 0.6, rim = 0.4, shade = new THREE.Color(0.74, 0.7, 0.9) } = {}) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(hex) }, uShade: { value: shade }, uLight: { value: LIGHT },
+      uSpec: { value: spec }, uRim: { value: rim }, uSat: { value: SAT }, uFade: { value: FADE },
+    },
+    vertexShader: VERT, fragmentShader: FRAG,
+  });
+}
+const outlineMat = new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Color(Q.get('oc') ? '#' + Q.get('oc') : '#a3abc2') }, uW: { value: S(num('ow', 1.7)) } },
+  vertexShader: `uniform float uW; void main(){ vec3 p = position + normal * uW; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
+  fragmentShader: `uniform vec3 uColor; void main(){ gl_FragColor = vec4(uColor, 1.0); }`,
+  side: THREE.BackSide,
+});
+/** Toon mesh + inverted-hull outline (smooth normals so the hull has no cracks). */
+function prop(geo, mat) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(geo, mat));
+  let h = geo.clone();
+  for (const k of Object.keys(h.attributes)) if (k !== 'position') h.deleteAttribute(k);
+  h = mergeVertices(h, 1e-4);
+  h.computeVertexNormals();
+  g.add(new THREE.Mesh(h, outlineMat));
+  return g;
+}
+const place = (obj, px, py, z = 0, rot = [0, 0, 0]) => {
+  obj.position.copy(P(px, py, z));
+  obj.rotation.set(...rot);
+  scene.add(obj);
+  return obj;
+};
+
+// ------------------------------------------------------------------ bar chart
+{
+  const chart = new THREE.Group();
+  const u = S(num('bs', 25));
+  chart.add(prop(new RoundedBoxGeometry(u * 4.9, u * 0.36, u * 1.9, 4, u * 0.16), toon('#eef0ff', { spec: 0.3 })));
+  [[1.3, C.indigo], [2.3, C.ocean], [1.75, C.mint], [3.05, C.coral]].forEach(([hh, col], i) => {
+    const b = prop(new RoundedBoxGeometry(u * 0.82, u * hh, u * 0.82, 4, u * 0.2), toon(col));
+    b.position.set((i - 1.5) * u * 1.1, u * (hh / 2 + 0.15), 0);
+    chart.add(b);
+  });
+  place(chart, num('bx', 330), num('by', 112), 0, [0.42, 0.62, -0.16]);
+}
+
+// ------------------------------------------------------------------ donut chart
+{
+  const donut = new THREE.Group();
+  const R = S(num('ds', 36)), tube = R * 0.36, gap = 0.16;
+  let a0 = 0.4;
+  [[0.45, C.sun], [0.32, C.pink], [0.23, C.grape]].forEach(([frac, col], i) => {
+    const arc = frac * Math.PI * 2 - gap;
+    const seg = new THREE.Group();
+    seg.add(prop(new THREE.TorusGeometry(R, tube, 32, 96, arc), toon(col)));
+    [0, arc].forEach((a) => {
+      const cap = prop(new THREE.SphereGeometry(tube, 32, 24), toon(col));
+      cap.position.set(Math.cos(a) * R, Math.sin(a) * R, 0);
+      seg.add(cap);
+    });
+    seg.rotation.z = a0;
+    const mid = a0 + arc / 2, pop = i === 1 ? R * 0.22 : 0;
+    seg.position.set(Math.cos(mid) * pop, Math.sin(mid) * pop, 0);
+    donut.add(seg);
+    a0 += arc + gap;
+  });
+  place(donut, num('dx', 870), num('dy', 104), 0, [0.75, -0.35, 0.2]);
+}
+
+// ------------------------------------------------------------------ noodle line chart with markers
+{
+  const g = new THREE.Group();
+  const u = S(num('ns', 46));
+  const pts = [[-3.4, -0.2, 0], [-2.2, 0.55, 0.3], [-1.1, -0.15, 0.1], [0.0, 0.35, -0.2], [1.1, 0.95, 0], [2.3, 0.2, 0.2], [3.4, 0.85, 0]]
+    .map(([x, y, z]) => new THREE.Vector3(x * u, y * u, z * u));
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
+  const r = u * 0.13;
+  g.add(prop(new THREE.TubeGeometry(curve, 300, r, 32, false), toon(C.grape)));
+  [0, 1].forEach((t) => {
+    const cap = prop(new THREE.SphereGeometry(r, 32, 24), toon(C.grape));
+    cap.position.copy(curve.getPointAt(t));
+    g.add(cap);
+  });
+  pts.slice(1, -1).forEach((p, i) => {
+    const m = prop(new THREE.SphereGeometry(r * 2.1, 40, 30), toon(i % 2 ? C.sun : '#ffffff', { spec: 0.8 }));
+    m.position.copy(p);
+    g.add(m);
+  });
+  place(g, num('lx', 610), num('ly', 410), 0, [0.25, -0.2, -0.04]);
+}
+
+// ------------------------------------------------------------------ terraced "contour" island
+if (num('island', 1)) {
+  const island = new THREE.Group();
+  const u = S(num('is', 62));
+  const blob = (rad, seed) => {
+    const s = new THREE.Shape();
+    for (let i = 0; i <= 96; i++) {
+      const a = (i / 96) * Math.PI * 2;
+      const rr = rad * (1 + 0.13 * Math.sin(3 * a + seed) + 0.07 * Math.sin(5 * a + 2 * seed) + 0.04 * Math.sin(8 * a - seed));
+      const x = Math.cos(a) * rr, y = Math.sin(a) * rr * 0.82;
+      if (i === 0) s.moveTo(x, y); else s.lineTo(x, y);
+    }
+    return s;
+  };
+  let y = 0;
+  [[1.0, C.ocean, 0.12], [0.8, C.leaf, 0.16], [0.6, C.mint, 0.16], [0.42, C.sun, 0.16], [0.24, C.peach, 0.16]]
+    .forEach(([rad, col, th], i) => {
+      const g = new THREE.ExtrudeGeometry(blob(rad * u, 1.3 + i * 0.6), {
+        depth: th * u * 0.55, bevelEnabled: true, bevelThickness: th * u * 0.22, bevelSize: u * 0.035,
+        bevelSegments: 5, curveSegments: 96, steps: 1,
+      });
+      g.rotateX(-Math.PI / 2);
+      const m = prop(g, toon(col, { spec: 0.4 }));
+      m.position.set((i ? 1 : 0) * u * 0.06 * Math.sin(i * 1.7), y, (i ? 1 : 0) * u * 0.05 * Math.cos(i * 1.3));
+      island.add(m);
+      y += th * u * 0.98;
+    });
+  place(island, num('ix', 190), num('iy', 408), 0, [0.5, -0.35, 0.06]);
+}
+
+// ------------------------------------------------------------------ cloud
+{
+  const cloud = new THREE.Group();
+  const u = S(num('cs', 30));
+  [[-1.1, -0.1, 0, 0.78], [-0.2, 0.42, 0, 1.0], [0.85, 0.1, 0, 0.82], [0.1, -0.25, 0.35, 0.8], [1.6, -0.25, 0, 0.55]]
+    .forEach(([x, y, z, rr]) => {
+      const m = prop(new THREE.SphereGeometry(u * rr, 64, 48), toon(C.cloud, { spec: 0.2, shade: new THREE.Color(0.86, 0.9, 1.0) }));
+      m.position.set(x * u, y * u, z * u);
+      cloud.add(m);
+    });
+  cloud.scale.y = 0.86;
+  place(cloud, num('cx', 1015), num('cy', 392), 0, [0, 0, 0.04]);
+}
+
+// ------------------------------------------------------------------ confetti
+{
+  const star = (ro, ri, n = 5) => {
+    const s = new THREE.Shape();
+    for (let i = 0; i <= n * 2; i++) {
+      const a = Math.PI / 2 + (i / (n * 2)) * Math.PI * 2, rr = i % 2 ? ri : ro;
+      if (i === 0) s.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); else s.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    return s;
+  };
+  for (const [kind, x, y, s, col, rot] of [
+    ['sphere', 95, 120, 12, C.coral, [0, 0, 0]],
+    ['star', 640, 70, 17, C.sun, [0.3, 0.4, 0.2]],
+    ['torus', 1510, 80, 11, C.ocean, [1.1, 0.3, 0.4]],
+    ['star', 1530, 430, 13, C.pink, [0.2, -0.4, -0.3]],
+    ['cube', 905, 455, 10, C.mint, [0.6, 0.7, 0.2]],
+  ]) {
+    const r = S(s);
+    let geo;
+    if (kind === 'sphere') geo = new THREE.SphereGeometry(r, 40, 30);
+    if (kind === 'torus') geo = new THREE.TorusGeometry(r, r * 0.42, 24, 64);
+    if (kind === 'cube') geo = new RoundedBoxGeometry(r * 1.6, r * 1.6, r * 1.6, 4, r * 0.35);
+    if (kind === 'star') {
+      geo = new THREE.ExtrudeGeometry(star(r, r * 0.48), { depth: r * 0.25, bevelEnabled: true, bevelThickness: r * 0.18, bevelSize: r * 0.14, bevelSegments: 4 });
+      geo.center();
+    }
+    place(prop(geo, toon(col)), x, y, 0, rot);
+  }
+}
+
+renderer.render(scene, camera);
+window.__done = true;
+</script>
+</body>
+</html>

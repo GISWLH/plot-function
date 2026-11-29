@@ -1,14 +1,14 @@
-// Compose the README banner SVG: one line of code (outlined JetBrains Mono, so no web
-// fonts are needed) beside the 3D globe render, on plain white.
+// Compose the README banner SVG on plain white, bottom to top: faded cartoon props,
+// the 3D globe render, and one line of code (outlined JetBrains Mono, so no web fonts).
 //
-// usage: node compose.mjs <globe-image> <out.svg> [layout-json]
+// usage: node compose.mjs <globe-image> <props-image | -> <out.svg> [layout-json]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import opentype from 'opentype.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const [globeImage, outSvg, layoutJson] = process.argv.slice(2);
+const [globeImage, propsImage, outSvg, layoutJson] = process.argv.slice(2);
 const L = {
   W: 1600, H: 500,
   size: 46, codeX: 150, baseline: 272,     // code line
@@ -48,13 +48,13 @@ const chip = L.chip
   ? `<rect x="${r2(L.codeX - padX)}" y="${r2(L.baseline - L.size * 0.37 - chipH / 2)}" width="${r2(codeW + 2 * padX)}" height="${r2(chipH)}" rx="${r2(L.size * 0.3)}" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.2"/>`
   : '';
 
-const img = fs.readFileSync(globeImage);
-const mime = globeImage.endsWith('.webp') ? 'image/webp' : 'image/png';
+const dataUri = (file) => `data:${file.endsWith('.webp') ? 'image/webp' : 'image/png'};base64,${fs.readFileSync(file).toString('base64')}`;
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${L.W}" height="${L.H}" viewBox="0 0 ${L.W} ${L.H}" role="img" aria-labelledby="t d">
 <title id="t">plot-function</title>
-<desc id="d">plot_map("era5.nc", "t2m") next to a 3D globe of the July minus January 2 m temperature contrast.</desc>
+<desc id="d">plot_map("era5.nc", "t2m") next to a 3D globe of the July minus January 2 m temperature contrast, with faded cartoon charts around it.</desc>
 <rect width="${L.W}" height="${L.H}" fill="#ffffff"/>
-<image x="${L.sceneX}" y="${L.sceneY}" width="${L.sceneW}" height="${L.sceneH}" href="data:${mime};base64,${img.toString('base64')}"/>
+${propsImage && propsImage !== '-' ? `<image x="0" y="0" width="${L.W}" height="${L.H}" href="${dataUri(propsImage)}"/>` : ''}
+<image x="${L.sceneX}" y="${L.sceneY}" width="${L.sceneW}" height="${L.sceneH}" href="${dataUri(globeImage)}"/>
 ${chip}
 ${paths.join('\n')}
 </svg>
