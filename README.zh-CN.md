@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/banner.png" width="100%" alt="plot-function — 几行代码，从 NetCDF 到顶刊级地学制图"></p>
+<p align="center"><img src="assets/readme/banner.svg" width="100%" alt="plot-function — 几行代码，从 NetCDF 到顶刊级地学制图"></p>
 
 <p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a></p>
 <p align="center">
